@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Gen AI RAG chatboatapp</title>
+    <style>
+        body { font-family: sans-serif; margin: 40px; }
+        .card { border: 1px solid #ccc; padding: 20px; margin-bottom: 20px; }
+        .chat { border: 1px solid #ccc; margin-top: 20px; padding: 10px; min-height: 100px; }
+        .question { font-weight: bold; }
+        .answer { margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Gen AI RAG chatboatapp</h1>
+
+    <div class="card">
+        <h2>Upload Document</h2>
+        <form id="uploadForm" method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="file" name="file" accept=".pdf,text/plain" required>
+            <button type="submit">Upload</button>
+        </form>
+        <div id="uploadStatus"></div>
+    </div>
+
+    <div id="documents"></div>
+
+    <div id="chatContainer" style="display: none;">
+        <h2>Chat with Document</h2>
+        <select id="docSelector"></select>
+        <div>
+            <input type="text" id="questionInput" placeholder="Ask a question..." style="width: 300px;">
+            <button onclick="askQuestion()">Ask</button>
+        </div>
+        <div class="chat" id="chat"></div>
+    </div>
+
+    <script>
+        function askQuestion() {
+            const docSelect = document.getElementById("docSelector");
+            const questionInput = document.getElementById("questionInput");
+            const docId = docSelect.value;
+            const question = questionInput.value.trim();
+
+            if (!docId || !question) return;
+
+            fetch("{% url 'chatboatapp:ask_question' %}", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value,
+                },
+                body: JSON.stringify({ document_id: docId, question }),
+            })
+            .then(res => res.json())
+            .then(data => {
+                const chat = document.getElementById("chat");
+                const qDiv = document.createElement("div");
+                qDiv.className = "question";
+                qDiv.textContent = "Q: " + question;
+                const aDiv = document.createElement("div");
+                aDiv.className = "answer";
+                aDiv.textContent = "A: " + data.answer;
+                chat.appendChild(qDiv);
+                chat.appendChild(aDiv);
+                chat.scrollTop = chat.scrollHeight;
+                questionInput.value = "";
+            })
+            .catch(err => {
+                console.error(err);
+                alert("Error asking question");
+            });
+        }
+
+        // Handle upload
+        document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const response = await fetch("{% url 'chatboatapp:upload_document' %}", {
+                method: "POST",
+                body: formData,
+            });
+            const data = await response.json();
+            if (data.success) {
+                const status = document.getElementById("uploadStatus");
+                status.innerHTML = `<p>Uploaded ${data.num_chunks} chunks.</p>`;
+                loadDocuments();
+            } else {
+                alert("Upload failed: " + data.error);
+            }
+        });
+
+        function loadDocuments() {
+            fetch("{% url 'chatboatapp:index' %}")
+                .then(res => res.text())
+                .then(html => {
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(html, "text/html");
+                    const serverDocs = Array.from(doc.querySelectorAll(".document-item"));
+                    const docSelect = document.getElementById("docSelector");
+                    docSelect.innerHTML = "";
+                    serverDocs.forEach(item => {
+                        const option = document.createElement("option");
+                        option.value = item.dataset.id;
+                        option.textContent = item.textContent;
+                        docSelect.appendChild(option);
+                    });
+                    if (docSelect.options.length > 0) {
+                        document.getElementById("chatContainer").style.display = "block";
+                    } else {
+                        document.getElementById("chatContainer").style.display = "none";
+                    }
+                });
+        }
+
+        // Initial load
+        loadDocuments();
+    </script>
+</body>
+</html>
